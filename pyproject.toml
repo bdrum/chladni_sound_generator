@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sound_gen"
+version = "0.1.0"
+description = "Frequency Control Application"
+requires-python = ">=3.12"
+
+
+[tool.ruff]
+# Enables all rules
+lint.select = ["ALL"]
+lint.ignore = [
+    "COM812",  # Missing trailing comma
+    "COM818",  # Trailing comma missing in function call
+    "COM819",  # Trailing comma missing in function definition
+]
+line-length = 120
+
+[tool.pylint.format]
+max-line-length = 120
+
+[tool.autopep8]
+max_line_length = 120
+
+[[tool.mypy.overrides]]
+module = ["untyped_package.*"]
+follow_untyped_imports = true
