@@ -3,6 +3,7 @@ channels:
   - conda-forge
   - defaults
 dependencies:
+  - python=3.12
   - numpy=2.3.3
-  - sounddevice>=0.4.6
-  - scipy =1.16.3
+  - sounddevice=0.4.6
+  - tk=8.6

@@ -1,6 +1,5 @@
-"""
-Модуль для работы с динамиком и генерации звука заданной частоты
-"""
+"""Модуль для работы с динамиком и генерации звука заданной частоты"""
+
 import os
 
 import numpy as np
@@ -15,7 +14,7 @@ class AudioController:
         self.is_playing = False
         self.sample_rate = 44100  # Частота дискретизации
         self.stream = None
-        self.phase = 0  # Сохранение фазы для плавных переходов
+        self.phase = 0.0  # Фаза в радианах для непрерывного синуса
         self.amplitude = 0.5
         self.output_device = None  # Индекс/имя выбранного устройства
 
@@ -93,11 +92,12 @@ class AudioController:
         if self.frequency <= 0:
             outdata.fill(0)
         else:
-            t = (np.arange(frames) + self.phase) / self.sample_rate
-            wave = self.amplitude * np.sin(2 * np.pi * self.frequency * t)
+            omega = 2 * np.pi * self.frequency / self.sample_rate  # приращение фазы на сэмпл
+            phase_values = self.phase + omega * np.arange(frames)
+            wave = self.amplitude * np.sin(phase_values, dtype=np.float64)
             outdata[:, 0] = wave.astype(np.float32)
-
-        self.phase = (self.phase + frames) % self.sample_rate
+            # Сохраняем фазу, чтобы синус не рвался между блоками
+            self.phase = float((self.phase + omega * frames) % (2 * np.pi))
 
     def play(self):
         """Начать воспроизведение звука. Возвращает True, если поток запущен."""
