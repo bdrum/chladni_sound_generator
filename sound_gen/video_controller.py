@@ -1,8 +1,13 @@
 """
 Модуль для работы с вебкамерой и отображения видео
 """
-import cv2
-from PIL import Image, ImageTk
+try:
+    import cv2
+    from PIL import Image, ImageTk
+except ImportError:
+    cv2 = None
+    Image = None
+    ImageTk = None
 
 
 class VideoController:
@@ -14,6 +19,9 @@ class VideoController:
         
     def start_camera(self, camera_index=0):
         """Запустить камеру"""
+        if cv2 is None:
+            print("Поддержка камеры отключена: не установлены opencv-python/Pillow.")
+            return False
         try:
             self.cap = cv2.VideoCapture(camera_index)
             if self.cap.isOpened():
@@ -25,6 +33,8 @@ class VideoController:
         
     def get_frame(self):
         """Получить текущий кадр с камеры"""
+        if cv2 is None:
+            return None
         if self.cap and self.is_running:
             ret, frame = self.cap.read()
             if ret:
@@ -35,6 +45,8 @@ class VideoController:
         
     def get_photo_image(self, width, height):
         """Получить кадр в формате PhotoImage для tkinter"""
+        if cv2 is None or Image is None or ImageTk is None:
+            return None
         frame = self.get_frame()
         if frame is not None:
             # Изменение размера кадра

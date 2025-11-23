@@ -1,11 +1,12 @@
 """Главный модуль приложения для управления частотой звука"""
 
+import json
+from pathlib import Path
 import tkinter as tk
 
 from sound_gen.audio_controller import AudioController
 from sound_gen.event_handlers import EventHandlers
 from sound_gen.ui_components import UIComponents
-from sound_gen.video_controller import VideoController
 
 
 class FrequencyControlApp:
@@ -14,17 +15,19 @@ class FrequencyControlApp:
     def __init__(self):
         # Создание главного окна
         self.root = tk.Tk()
-        self.root.title("Frequency Control")
+        self.root.title("Генератор частоты звука")
         self.root.configure(bg="white")
 
         # Инициализация контроллеров
         self.audio_controller = AudioController()
-        self.video_controller = VideoController()
         self.ui_components = UIComponents(self.root)
         self.event_handlers = EventHandlers(self.audio_controller, self.ui_components)
+        self.device_var = tk.StringVar()
+        self.device_option_map = {}
 
-        # Загрузка изображений
-        self.ui_components.load_images()
+        # Пресеты частоты/громкости
+        self.presets = self.load_presets()
+        self.event_handlers.set_presets(self.presets)
 
         # Создание элементов UI
         self.create_widgets()
@@ -32,24 +35,17 @@ class FrequencyControlApp:
         # Установка начального размера окна
         self.setup_window()
 
-        # Запуск камеры
-        # self.video_controller.start_camera()
-
         # Привязка событий изменения размера окна
         self.root.bind("<Configure>", self.on_window_resize)
-
-        # Запуск обновления видео
-        self.update_video()
 
         # Флаг для предотвращения множественных вызовов resize
         self.resize_after_id = None
 
+        # Меню выбора устройства
+        self.create_menu()
+
     def create_widgets(self):
         """Создание всех виджетов"""
-        # Создание video_frame
-        self.video_frame = self.ui_components.create_video_frame(self.root)
-        self.reference_label = self.ui_components.create_reference_image_label(self.root)
-
         # Создание play_button
         self.play_button = self.ui_components.create_play_button(self.root)
         self.play_button.config(command=self.event_handlers.on_play_pause_click)
@@ -58,20 +54,19 @@ class FrequencyControlApp:
         initial_freq = self.audio_controller.get_frequency()
         self.frequency_label = self.ui_components.create_frequency_label(self.root, initial_freq)
 
-        # Список аудиоустройств
-        self.device_var = tk.StringVar()
-        self.device_option_map = {}
-        self.device_label = self.ui_components.create_device_label(self.root)
-        self.device_dropdown = self.create_device_dropdown()
-        self.device_dropdown.bind("<<ComboboxSelected>>", self.on_device_selected)
-
         # Создание slider_canvas
         self.slider_canvas = self.ui_components.create_slider_canvas(self.root)
+
+        # Слайдер громкости
+        self.volume_label = self.ui_components.create_volume_label(self.root)
+        self.volume_slider = self.ui_components.create_volume_slider(self.root, command=self.on_volume_change)
+        self.volume_slider.set(int(self.audio_controller.amplitude * 100))
+        self.event_handlers.set_volume_callback(self.update_volume_slider_from_preset)
 
         # Создание кнопок частоты
         self.frequency_buttons = []
         for i, freq in enumerate(self.event_handlers.frequency_array):
-            btn = self.ui_components.create_frequency_button(self.root, f"{freq} Hz")
+            btn = self.ui_components.create_frequency_button(self.root, f"{int(freq)} Hz")
             btn.config(command=lambda idx=i: self.event_handlers.on_frequency_button_click(idx))
             self.frequency_buttons.append(btn)
 
@@ -80,7 +75,7 @@ class FrequencyControlApp:
             self.play_button,
             self.frequency_label,
             self.slider_canvas,
-            None,  # thumb_id будет установлен позже
+            None,  # thumb_id будет установлен после отрисовки
             self.frequency_buttons,
         )
 
@@ -90,7 +85,7 @@ class FrequencyControlApp:
 
         # Вычислить размеры
         dimensions = self.ui_components.calculate_dimensions(initial_width)
-        window_height = dimensions["window_height"] * 2
+        window_height = dimensions["window_height"]
 
         # Установить размер окна
         self.root.geometry(f"{initial_width}x{int(window_height)}")
@@ -103,51 +98,19 @@ class FrequencyControlApp:
         padding = self.ui_components.PADDING
         vertical_spacing = self.ui_components.VERTICAL_SPACING
         button_spacing = self.ui_components.BUTTON_SPACING
-        column_spacing = dimensions.get("column_spacing", self.ui_components.COLUMN_SPACING)
 
-        # Размещение video_frame
-        video_width = int(dimensions["video"]["width"])
-        video_height = int(dimensions["video"]["height"])
-        self.video_frame.place(x=padding, y=padding, width=video_width, height=video_height)
-
-        # Размещение изображения-примера
-        reference_width = int(dimensions["reference"]["width"])
-        reference_height = int(dimensions["reference"]["height"])
-        reference_x = padding + video_width + column_spacing
-        self.reference_label.place(x=reference_x, y=padding, width=reference_width, height=reference_height)
-        self.ui_components.update_reference_image(self.reference_label, reference_width, reference_height)
-
-        top_block_height = max(video_height, reference_height)
-
-        # Размещение play_button
-        control_offset = top_block_height  # сохраняем исходную высоту для размеров, но сдвигаем ниже
-        play_y = padding + control_offset + vertical_spacing
+        play_y = padding
         play_width = int(dimensions["play_button"]["width"])
         play_height = int(dimensions["play_button"]["height"])
         self.play_button.place(x=padding, y=play_y, width=play_width, height=play_height)
-
-        # Обновить изображение play_button
-        photo = self.ui_components.resize_image("play", play_width, play_height)
-        if photo:
-            self.play_button.config(image=photo)
-            self.play_button.image = photo
 
         # Размещение frequency_label
         label_x = padding + play_width + button_spacing
         label_width = int(dimensions["freq_label"]["width"])
         self.frequency_label.place(x=label_x, y=play_y, width=label_width, height=play_height)
 
-        # Размещение выбора устройства
-        device_label_width = int(dimensions["device_label"]["width"])
-        device_dropdown_width = int(dimensions["device_dropdown"]["width"])
-        device_label_x = label_x + label_width + button_spacing
-        self.device_label.place(x=device_label_x, y=play_y, width=device_label_width, height=play_height)
-
-        device_dropdown_x = device_label_x + device_label_width + button_spacing
-        self.device_dropdown.place(x=device_dropdown_x, y=play_y, width=device_dropdown_width, height=play_height)
-
         # Размещение slider_canvas
-        slider_y = padding + control_offset + play_height + 2 * vertical_spacing
+        slider_y = play_y + play_height + vertical_spacing
         slider_width = int(dimensions["slider"]["width"])
         slider_height = int(dimensions["slider"]["height"])
         self.slider_canvas.place(x=padding, y=slider_y, width=slider_width, height=slider_height)
@@ -155,8 +118,20 @@ class FrequencyControlApp:
         # Отрисовка slider
         self.draw_slider(dimensions)
 
+        # Размещение громкости
+        volume_y = slider_y + slider_height + vertical_spacing
+        volume_label_width = int(dimensions["volume_label"]["width"])
+        volume_label_height = int(dimensions["volume_label"]["height"])
+        volume_slider_width = int(dimensions["volume_slider"]["width"])
+        volume_slider_height = int(dimensions["volume_slider"]["height"])
+
+        self.volume_label.place(x=padding, y=volume_y, width=volume_label_width, height=volume_label_height)
+        volume_slider_x = padding + volume_label_width + button_spacing
+        self.volume_slider.place(x=volume_slider_x, y=volume_y, width=volume_slider_width, height=volume_slider_height)
+        self.volume_slider.config(length=volume_slider_width - 10)
+
         # Размещение frequency buttons
-        buttons_y = slider_y + slider_height + vertical_spacing
+        buttons_y = volume_y + volume_slider_height + vertical_spacing
         button_width = int(dimensions["freq_button"]["width"])
         button_height = int(dimensions["freq_button"]["height"])
 
@@ -168,11 +143,43 @@ class FrequencyControlApp:
         self.event_handlers.set_dimensions(dimensions)
         self.event_handlers.update_frequency_buttons()
 
-    def create_device_dropdown(self):
-        """Создать выпадающий список устройств и заполнить опции"""
-        options = self.build_device_options()
-        dropdown = self.ui_components.create_device_dropdown(self.root, self.device_var, options)
-        return dropdown
+    def load_presets(self):
+        """Загрузить пресеты частота/громкость из freq_vol.json"""
+        default_presets = [
+            {"freq": 0, "volume": 0.0},
+            {"freq": 250, "volume": 0.25},
+            {"freq": 500, "volume": 0.5},
+            {"freq": 1000, "volume": 0.75},
+            {"freq": 1500, "volume": 1.0},
+        ]
+        presets_path = Path(__file__).resolve().parent.parent / "freq_vol.json"
+        try:
+            with presets_path.open("r", encoding="utf-8") as file:
+                data = json.load(file)
+            if not isinstance(data, list):
+                raise ValueError("freq_vol.json должен содержать список")
+            cleaned = []
+            for item in data:
+                if isinstance(item, dict):
+                    cleaned.append({"freq": item.get("freq", 0), "volume": item.get("volume", 0)})
+                if len(cleaned) >= 5:
+                    break
+            if not cleaned:
+                return default_presets
+            while len(cleaned) < 5:
+                cleaned.append(default_presets[len(cleaned) % len(default_presets)])
+            return cleaned[:5]
+        except Exception as err:
+            print(f"Не удалось загрузить freq_vol.json: {err}")
+            return default_presets
+
+    def create_menu(self):
+        """Создать меню для выбора устройств"""
+        self.menu_bar = tk.Menu(self.root)
+        self.device_menu = tk.Menu(self.menu_bar, tearoff=0)
+        self.menu_bar.add_cascade(label="Устройства", menu=self.device_menu)
+        self.root.config(menu=self.menu_bar)
+        self.refresh_device_menu()
 
     def build_device_options(self):
         """Сформировать список опций для выпадающего списка устройств"""
@@ -190,10 +197,14 @@ class FrequencyControlApp:
 
         return options
 
-    def refresh_device_dropdown(self):
-        """Обновить список доступных устройств"""
+    def refresh_device_menu(self):
+        """Обновить меню устройств"""
         options = self.build_device_options()
-        self.device_dropdown["values"] = options
+        self.device_menu.delete(0, "end")
+        self.device_menu.add_command(label="Обновить список", command=self.refresh_device_menu)
+        self.device_menu.add_separator()
+        for label in options:
+            self.device_menu.add_radiobutton(label=label, variable=self.device_var, value=label, command=self.on_device_selected)
 
     def draw_slider(self, dimensions):
         """Отрисовка ползунка на канвасе"""
@@ -202,32 +213,58 @@ class FrequencyControlApp:
 
         slider_width = int(dimensions["slider"]["width"])
         slider_height = int(dimensions["slider"]["height"])
-
-        # Отрисовать изображение slider
-        photo = self.ui_components.resize_image("slider", slider_width, slider_height)
-        if photo:
-            self.slider_canvas.create_image(slider_width / 2, slider_height / 2, image=photo, anchor="center")
-            self.slider_canvas.slider_image = photo
-
-        # Отрисовать thumb
         thumb_width = int(dimensions["thumb"]["width"])
         thumb_height = int(dimensions["thumb"]["height"])
-        photo_thumb = self.ui_components.resize_image("thumb", thumb_width, thumb_height)
+        available_width = max(slider_width - thumb_width, 1)
+        center_y = slider_height / 2
 
-        if photo_thumb:
-            # Вычислить начальную позицию thumb (центр)
-            frequency = self.audio_controller.get_frequency()
-            ratio = (frequency - self.event_handlers.min_frequency) / (
-                self.event_handlers.max_frequency - self.event_handlers.min_frequency
+        # Полоса с делениями
+        track_start = thumb_width / 2
+        track_end = track_start + available_width
+        self.slider_canvas.create_line(track_start, center_y, track_end, center_y, width=6, fill="#222222")
+        self.slider_canvas.create_line(track_start, center_y, track_end, center_y, width=2, fill="#b3b3b3")
+
+        # Метки на шкале
+        ticks = [
+            (0.0, "0 Гц", "w"),
+            (0.5, "1000 Гц", "center"),
+            (1.0, "2000 Гц", "e"),
+        ]
+        tick_height = 10
+        label_offset = thumb_height / 2 + 12
+        for ratio_tick, label, anchor in ticks:
+            tx = track_start + ratio_tick * available_width
+            self.slider_canvas.create_line(tx, center_y - tick_height / 2, tx, center_y + tick_height / 2, width=2, fill="#222222")
+            self.slider_canvas.create_text(
+                tx,
+                center_y + label_offset,
+                text=label,
+                fill="#000000",
+                font=("Arial", 9),
+                anchor=anchor,
             )
-            x = thumb_width / 2 + ratio * (slider_width - thumb_width)
-            y = slider_height / 2
 
-            thumb_id = self.slider_canvas.create_image(x, y, image=photo_thumb, anchor="center", tags="thumb")
-            self.slider_canvas.thumb_image = photo_thumb
+        # Текущее положение ползунка
+        frequency = self.audio_controller.get_frequency()
+        ratio = (frequency - self.event_handlers.min_frequency) / (
+            self.event_handlers.max_frequency - self.event_handlers.min_frequency
+        )
+        ratio = max(0, min(ratio, 1))
+        x = track_start + ratio * available_width
+        y = center_y
 
-            # Обновить thumb_id в event_handlers
-            self.event_handlers.thumb_id = thumb_id
+        thumb_id = self.slider_canvas.create_oval(
+            x - thumb_width / 2,
+            y - thumb_height / 2,
+            x + thumb_width / 2,
+            y + thumb_height / 2,
+            fill="#d32f2f",
+            outline="#9a1f1f",
+            width=2,
+        )
+
+        # Обновить thumb_id в event_handlers
+        self.event_handlers.thumb_id = thumb_id
 
         # Привязать события мыши к канвасу
         self.slider_canvas.bind("<Button-1>", self.event_handlers.on_slider_press)
@@ -256,7 +293,7 @@ class FrequencyControlApp:
         dimensions = self.ui_components.calculate_dimensions(window_width)
 
         # Обновить высоту окна
-        window_height = int(dimensions["window_height"] * 2)
+        window_height = int(dimensions["window_height"])
         self.root.geometry(f"{window_width}x{window_height}")
 
         # Разместить элементы заново
@@ -264,25 +301,28 @@ class FrequencyControlApp:
 
         self.resize_after_id = None
 
-    def update_video(self):
-        """Обновление видео из камеры"""
-        if self.video_frame.winfo_width() > 1 and self.video_frame.winfo_height() > 1:
-            width = self.video_frame.winfo_width()
-            height = self.video_frame.winfo_height()
-
-            photo = self.video_controller.get_photo_image(width, height)
-            if photo:
-                self.video_frame.config(image=photo)
-                self.video_frame.image = photo
-
-        # Запланировать следующее обновление
-        self.root.after(30, self.update_video)
-
     def on_device_selected(self, event=None):
         """Обработчик выбора аудиоустройства"""
         label = self.device_var.get()
         device_id = self.device_option_map.get(label)
         self.event_handlers.on_device_change(device_id)
+
+    def on_volume_change(self, value):
+        """Обработчик изменения громкости (0-100)"""
+        try:
+            volume = float(value) / 100.0
+        except (TypeError, ValueError):
+            return
+        volume = max(0.0, min(volume, 1.0))
+        self.audio_controller.amplitude = volume
+
+    def update_volume_slider_from_preset(self, volume):
+        """Синхронизировать слайдер громкости при выборе пресета"""
+        try:
+            value = int(volume * 100)
+        except Exception:
+            return
+        self.volume_slider.set(value)
 
     def run(self):
         """Запуск приложения"""
@@ -291,7 +331,6 @@ class FrequencyControlApp:
     def cleanup(self):
         """Очистка ресурсов"""
         self.audio_controller.pause()
-        self.video_controller.stop_camera()
 
 
 def main():

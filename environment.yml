@@ -4,8 +4,5 @@ channels:
   - defaults
 dependencies:
   - numpy=2.3.3
-  - uvicorn=0.35.0
-  - gunicorn=23.0.0
   - sounddevice>=0.4.6
   - scipy =1.16.3
-  - opencv-python>=4.8.0
