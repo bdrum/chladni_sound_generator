@@ -58,6 +58,13 @@ class FrequencyControlApp:
         initial_freq = self.audio_controller.get_frequency()
         self.frequency_label = self.ui_components.create_frequency_label(self.root, initial_freq)
 
+        # Список аудиоустройств
+        self.device_var = tk.StringVar()
+        self.device_option_map = {}
+        self.device_label = self.ui_components.create_device_label(self.root)
+        self.device_dropdown = self.create_device_dropdown()
+        self.device_dropdown.bind("<<ComboboxSelected>>", self.on_device_selected)
+
         # Создание slider_canvas
         self.slider_canvas = self.ui_components.create_slider_canvas(self.root)
 
@@ -130,6 +137,15 @@ class FrequencyControlApp:
         label_width = int(dimensions["freq_label"]["width"])
         self.frequency_label.place(x=label_x, y=play_y, width=label_width, height=play_height)
 
+        # Размещение выбора устройства
+        device_label_width = int(dimensions["device_label"]["width"])
+        device_dropdown_width = int(dimensions["device_dropdown"]["width"])
+        device_label_x = label_x + label_width + button_spacing
+        self.device_label.place(x=device_label_x, y=play_y, width=device_label_width, height=play_height)
+
+        device_dropdown_x = device_label_x + device_label_width + button_spacing
+        self.device_dropdown.place(x=device_dropdown_x, y=play_y, width=device_dropdown_width, height=play_height)
+
         # Размещение slider_canvas
         slider_y = padding + control_offset + play_height + 2 * vertical_spacing
         slider_width = int(dimensions["slider"]["width"])
@@ -151,6 +167,33 @@ class FrequencyControlApp:
         # Обновить внешний вид кнопок
         self.event_handlers.set_dimensions(dimensions)
         self.event_handlers.update_frequency_buttons()
+
+    def create_device_dropdown(self):
+        """Создать выпадающий список устройств и заполнить опции"""
+        options = self.build_device_options()
+        dropdown = self.ui_components.create_device_dropdown(self.root, self.device_var, options)
+        return dropdown
+
+    def build_device_options(self):
+        """Сформировать список опций для выпадающего списка устройств"""
+        devices = self.audio_controller.list_output_devices()
+        self.device_option_map = {"Авто": None}
+        options = ["Авто"]
+        for device in devices:
+            label = device["label"]
+            self.device_option_map[label] = device["id"]
+            options.append(label)
+
+        # Установить текущее значение, если оно ещё не выбрано
+        if not self.device_var.get() or self.device_var.get() not in self.device_option_map:
+            self.device_var.set(options[0])
+
+        return options
+
+    def refresh_device_dropdown(self):
+        """Обновить список доступных устройств"""
+        options = self.build_device_options()
+        self.device_dropdown["values"] = options
 
     def draw_slider(self, dimensions):
         """Отрисовка ползунка на канвасе"""
@@ -234,6 +277,12 @@ class FrequencyControlApp:
 
         # Запланировать следующее обновление
         self.root.after(30, self.update_video)
+
+    def on_device_selected(self, event=None):
+        """Обработчик выбора аудиоустройства"""
+        label = self.device_var.get()
+        device_id = self.device_option_map.get(label)
+        self.event_handlers.on_device_change(device_id)
 
     def run(self):
         """Запуск приложения"""

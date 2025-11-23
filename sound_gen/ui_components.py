@@ -1,6 +1,7 @@
 """Модуль для создания и отрисовки элементов интерфейса"""
 
 import tkinter as tk
+import tkinter.ttk as ttk
 
 from PIL import Image, ImageTk
 
@@ -16,6 +17,8 @@ class UIComponents:
     VERTICAL_SPACING = 30  # Вертикальный отступ между элементами
     BUTTON_SPACING = 10  # Горизонтальный отступ между элементами
     COLUMN_SPACING = 20  # Расстояние между видео и изображением-примером
+    DEVICE_LABEL_WIDTH_RATIO = 0.12
+    DEVICE_DROPDOWN_WIDTH_RATIO = 0.25
 
     def __init__(self, master):
         self.master = master
@@ -65,6 +68,16 @@ class UIComponents:
         """Создать текстовую метку для отображения частоты"""
         label = tk.Label(parent, text=f"{initial_frequency} Hz", bg="white", fg="black", font=("Arial", 24, "bold"))
         return label
+
+    def create_device_label(self, parent):
+        """Создать метку для выбора устройства"""
+        label = tk.Label(parent, text="Устройство:", bg="white", fg="black", font=("Arial", 16, "bold"), anchor="w")
+        return label
+
+    def create_device_dropdown(self, parent, variable, options):
+        """Создать выпадающий список устройств"""
+        combo = ttk.Combobox(parent, textvariable=variable, values=options, state="readonly", font=("Arial", 14))
+        return combo
 
     def create_play_button(self, parent):
         """Создать кнопку воспроизведения"""
@@ -132,8 +145,16 @@ class UIComponents:
             play_button_height = play_button_width / 2  # Значение по умолчанию
         dimensions["play_button"] = {"width": play_button_width, "height": play_button_height}
 
+        # Размеры меток и выпадающего списка устройств
+        device_label_width = max(content_width * self.DEVICE_LABEL_WIDTH_RATIO, 90)
+        device_dropdown_width = max(content_width * self.DEVICE_DROPDOWN_WIDTH_RATIO, 180)
+        dimensions["device_label"] = {"width": device_label_width, "height": play_button_height}
+        dimensions["device_dropdown"] = {"width": device_dropdown_width, "height": play_button_height}
+
         # Размеры frequency_label
-        label_width = max(content_width - play_button_width - self.BUTTON_SPACING, 0)
+        label_width = max(
+            content_width - play_button_width - device_label_width - device_dropdown_width - 2 * self.BUTTON_SPACING, 0
+        )
         dimensions["freq_label"] = {"width": label_width, "height": play_button_height}
 
         # Размеры slider

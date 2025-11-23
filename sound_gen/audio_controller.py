@@ -1,6 +1,8 @@
 """
 Модуль для работы с динамиком и генерации звука заданной частоты
 """
+import os
+
 import numpy as np
 import sounddevice as sd
 
@@ -15,6 +17,65 @@ class AudioController:
         self.stream = None
         self.phase = 0  # Сохранение фазы для плавных переходов
         self.amplitude = 0.5
+        self.output_device = None  # Индекс/имя выбранного устройства
+
+    def _select_output_device(self):
+        """Подобрать доступное аудиоустройство (PipeWire/ALSA), можно переопределить переменной окружения"""
+        if self.output_device is not None:
+            return self.output_device
+
+        device_override = os.getenv("SOUND_GEN_OUTPUT_DEVICE")
+        if device_override:
+            return device_override
+
+        try:
+            hostapis = sd.query_hostapis()
+            devices = sd.query_devices()
+        except Exception as err:
+            print(f"Не удалось получить список аудиоустройств: {err}")
+            return None
+
+        preferred_hosts = ("pipewire", "pulse", "pulseaudio", "alsa")
+        host_indices = []
+        for idx, api in enumerate(hostapis):
+            name = api.get("name", "").lower()
+            if any(tag in name for tag in preferred_hosts):
+                host_indices.append(idx)
+
+        if not host_indices:
+            host_indices = list(range(len(hostapis)))
+
+        for host_idx in host_indices:
+            api = hostapis[host_idx]
+            for dev_idx in api.get("devices", []):
+                device_info = devices[dev_idx]
+                if device_info.get("max_output_channels", 0) > 0:
+                    return dev_idx
+
+        print("Нет подходящих выходных аудиоустройств.")
+        return None
+
+    def list_output_devices(self):
+        """Получить список доступных выходных устройств"""
+        try:
+            devices = sd.query_devices()
+            hostapis = sd.query_hostapis()
+        except Exception as err:
+            print(f"Не удалось получить список аудиоустройств: {err}")
+            return []
+
+        result = []
+        for idx, info in enumerate(devices):
+            if info.get("max_output_channels", 0) > 0:
+                host_name = hostapis[info["hostapi"]]["name"]
+                label = f"{idx}: {info['name']} ({host_name})"
+                result.append({"id": idx, "label": label})
+
+        return result
+
+    def set_output_device(self, device_id):
+        """Установить конкретное аудиоустройство или None для автоматического выбора"""
+        self.output_device = device_id
 
     def set_frequency(self, frequency):
         """Установить новую частоту звука"""
@@ -39,18 +100,40 @@ class AudioController:
         self.phase = (self.phase + frames) % self.sample_rate
 
     def play(self):
-        """Начать воспроизведение звука"""
+        """Начать воспроизведение звука. Возвращает True, если поток запущен."""
         if self.is_playing:
-            return
+            return True
 
-        self.stream = sd.OutputStream(
-            samplerate=self.sample_rate,
-            channels=1,
-            dtype="float32",
-            callback=self._audio_callback,
-        )
-        self.stream.start()
-        self.is_playing = True
+        device = self._select_output_device()
+
+        try:
+            if device is not None:
+                try:
+                    device_info = sd.query_devices(device)
+                    host_name = sd.query_hostapis()[device_info["hostapi"]]["name"]
+                    print(f"Используем аудио: {device_info['name']} (host: {host_name})")
+                except Exception:
+                    pass
+
+            self.stream = sd.OutputStream(
+                samplerate=self.sample_rate,
+                channels=1,
+                dtype="float32",
+                device=device,
+                callback=self._audio_callback,
+            )
+            self.stream.start()
+            self.is_playing = True
+            return True
+        except sd.PortAudioError as err:
+            device_hint = f" (устройство: {device})" if device is not None else ""
+            print(f"Не удалось открыть аудиопоток{device_hint}: {err}")
+        except Exception as err:
+            print(f"Ошибка при запуске аудио: {err}")
+
+        self.is_playing = False
+        self.stream = None
+        return False
 
     def pause(self):
         """Приостановить воспроизведение звука"""

@@ -27,6 +27,8 @@ class EventHandlers:
         self.thumb_id = None
         self.frequency_buttons = []
         self.dimensions = None
+        self.device_label = None
+        self.device_dropdown = None
         
     def set_ui_elements(self, play_button, frequency_label, slider_canvas, thumb_id, frequency_buttons):
         """Установить ссылки на элементы UI"""
@@ -35,10 +37,18 @@ class EventHandlers:
         self.slider_canvas = slider_canvas
         self.thumb_id = thumb_id
         self.frequency_buttons = frequency_buttons
-        
+        # Дополнительные элементы будут установлены отдельно (например, выбор устройства)
+
     def set_dimensions(self, dimensions):
         """Установить размеры элементов"""
         self.dimensions = dimensions
+
+    def on_device_change(self, device_id):
+        """Обработка смены аудиоустройства"""
+        self.audio_controller.set_output_device(device_id)
+        if self.is_playing:
+            # Остановить текущее воспроизведение; пользователь может запустить снова уже с новым устройством
+            self.on_play_pause_click()
         
     def on_play_pause_click(self):
         """Обработка нажатия кнопки play/pause"""
@@ -56,8 +66,10 @@ class EventHandlers:
                     self.play_button.image = photo
         else:
             # Воспроизведение
-            self.audio_controller.play()
-            self.is_playing = True
+            started = self.audio_controller.play()
+            self.is_playing = bool(started)
+            if not started:
+                return
             # Изменить изображение на pause
             if self.play_button and self.dimensions:
                 width = self.dimensions['play_button']['width']
